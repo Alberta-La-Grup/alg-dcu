@@ -15,6 +15,18 @@ LOG="${LOG:-/var/log/containers-updater.log}"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; }
 
+[ "$(id -u)" -eq 0 ] || { echo "ERROR: este script debe ejecutarse como root" >&2; exit 1; }
+
+directorio_seguro() {
+  dir="$1"
+  [ -d "$dir" ] || return 1
+
+  hallazgo=$(find "$dir" \
+    \( ! -user root -o -perm -0020 -o -perm -0002 \) \
+    -print -quit 2>/dev/null)
+  [ -z "$hallazgo" ]
+}
+
 # Una línea por servicio: servicio|imagen|id|versión
 foto() {
   ids=$(docker compose ps -a -q 2>>"$LOG") || return 1
@@ -31,6 +43,10 @@ describe() {
 for dir in $PROYECTOS; do
   nombre=$(basename "$dir")
   cd "$dir" 2>/dev/null || { log "[$nombre] ERROR: no existe $dir"; continue; }
+  if ! directorio_seguro "$dir"; then
+    log "[$nombre] ERROR: $dir no es seguro (debe pertenecer a root y no ser modificable por grupo/otros)"
+    continue
+  fi
 
   antes=$(foto) || { log "[$nombre] ERROR: no se pudo leer el estado"; continue; }
   docker compose pull -q >>"$LOG" 2>&1 || { log "[$nombre] ERROR en pull"; continue; }
